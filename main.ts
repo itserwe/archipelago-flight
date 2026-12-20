@@ -9,7 +9,7 @@
 //
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
@@ -31,6 +31,21 @@ function copyEntryTree(name: 'game' | 'screenshots'): void {
   const from = join(repoRoot, name);
   if (!existsSync(from)) throw new Error(`archipelago-flight: ${name}/ is missing beside main.ts`);
   cpSync(from, join(outputDir, name), { recursive: true });
+  makeReadable(join(outputDir, name));
+}
+
+// The grader mounts the repo read-only (dirs 0555, files 0444) and cpSync
+// carries those modes into the output. Round 1's grade run timed out with
+// the output tree left read-only, so normalise every copied directory to
+// 0755 and every file to 0644 — readable/enterable by the grader's reader
+// and writable by this program for the rest of the run.
+function makeReadable(path: string): void {
+  chmodSync(path, 0o755);
+  for (const entry of readdirSync(path, { withFileTypes: true })) {
+    const child = join(path, entry.name);
+    if (entry.isDirectory()) makeReadable(child);
+    else chmodSync(child, 0o644);
+  }
 }
 
 mkdirSync(outputDir, { recursive: true });
@@ -39,6 +54,7 @@ copyEntryTree('screenshots');
 
 try {
   writeFileSync(join(outputDir, 'dossier.json'), buildDossier(outputDir, caps));
+  chmodSync(join(outputDir, 'dossier.json'), 0o644);
 } catch (err) {
   if (err instanceof DossierError) {
     console.error(`archipelago-flight: dossier refused — ${err.message}`);
